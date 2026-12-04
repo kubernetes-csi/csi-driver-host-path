@@ -142,6 +142,20 @@ func TestControllerGetVolume_NotFound(t *testing.T) {
 	assert.Equal(t, codes.NotFound, status.Code(err))
 }
 
+func TestControllerGetVolume_MissingVolumeID(t *testing.T) {
+	hp := newTestHostPath(t)
+	_, err := hp.ControllerGetVolume(context.TODO(), &csi.ControllerGetVolumeRequest{})
+	require.Error(t, err)
+	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+}
+
+func TestGetSnapshot_MissingSnapshotID(t *testing.T) {
+	hp := newTestHostPath(t)
+	_, err := hp.GetSnapshot(context.TODO(), &csi.GetSnapshotRequest{})
+	require.Error(t, err)
+	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+}
+
 func TestNodeGetVolumeHealth_Unhealthy(t *testing.T) {
 	hp := newTestHostPath(t)
 	mustCreateVolume(t, hp, "vol-node")
