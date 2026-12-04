@@ -473,6 +473,10 @@ func (hp *hostPath) ListVolumes(ctx context.Context, req *csi.ListVolumesRequest
 }
 
 func (hp *hostPath) ControllerGetVolume(ctx context.Context, req *csi.ControllerGetVolumeRequest) (*csi.ControllerGetVolumeResponse, error) {
+	if len(req.GetVolumeId()) == 0 {
+		return nil, status.Error(codes.InvalidArgument, "Volume ID missing in request")
+	}
+
 	// Lock before acting on global state. A production-quality
 	// driver might use more fine-grained locking.
 	hp.mutex.Lock()
@@ -762,15 +766,14 @@ func (hp *hostPath) GetSnapshot(ctx context.Context, req *csi.GetSnapshotRequest
 		return nil, err
 	}
 
+	if len(req.GetSnapshotId()) == 0 {
+		return nil, status.Error(codes.InvalidArgument, "Snapshot ID missing in request")
+	}
+
 	// Lock before acting on global state. A production-quality
 	// driver might use more fine-grained locking.
 	hp.mutex.Lock()
 	defer hp.mutex.Unlock()
-
-	// case 1: SnapshotId is not empty, return snapshots that match the snapshot id,
-	// none if not found.
-	if len(req.GetSnapshotId()) == 0 {
-	}
 
 	snapshotID := req.SnapshotId
 	snapshot, err := hp.state.GetSnapshotByID(snapshotID)
