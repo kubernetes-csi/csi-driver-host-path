@@ -23,6 +23,7 @@ import (
 	"errors"
 	"os"
 	"sort"
+	"sync"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -158,6 +159,14 @@ type state struct {
 	resources
 
 	statefilePath string
+
+	// mu guards every read and write of the in-memory resources and the
+	// backing file. Without it, concurrent gRPC calls from several driver
+	// instances sharing a state directory interleave their read-modify-write
+	// cycles, and dump() can append a second JSON document to a file that
+	// still holds the previous one, leaving trailing bytes that make every
+	// later startup fail to parse the file.
+	mu sync.Mutex
 }
 
 var _ State = &state{}
@@ -175,6 +184,9 @@ func New(statefilePath string) (State, error) {
 }
 
 func (s *state) dump() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	data, err := json.Marshal(&s.resources)
 	if err != nil {
 		return status.Errorf(codes.Internal, "error encoding volumes and snapshots: %v", err)
@@ -186,6 +198,9 @@ func (s *state) dump() error {
 }
 
 func (s *state) restore() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	s.Volumes = nil
 	s.Snapshots = nil
 
