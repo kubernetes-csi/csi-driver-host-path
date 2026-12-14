@@ -7,12 +7,12 @@ require (
 	github.com/kubernetes-csi/csi-lib-utils v0.25.0
 	github.com/pborman/uuid v1.2.1
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/net v0.61.0
+	golang.org/x/net v0.62.0
 	google.golang.org/grpc v1.84.0
 	google.golang.org/protobuf v1.36.12
 	k8s.io/apimachinery v0.37.2
 	k8s.io/klog/v2 v2.140.0
-	k8s.io/kubernetes v1.36.3
+	k8s.io/kubernetes v1.37.4
 	k8s.io/utils v0.0.0-20260707023825-cf1189d6abe3
 )
 
