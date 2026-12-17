@@ -71,6 +71,13 @@ func (hp *hostPath) GetPluginCapabilities(ctx context.Context, req *csi.GetPlugi
 				},
 			},
 		})
+		caps = append(caps, &csi.PluginCapability{
+			Type: &csi.PluginCapability_Service_{
+				Service: &csi.PluginCapability_Service{
+					Type: csi.PluginCapability_Service_SNAPSHOT_ACCESSIBILITY_CONSTRAINTS,
+				},
+			},
+		})
 	}
 	if hp.config.EnableSnapshotMetadata {
 		caps = append(caps, &csi.PluginCapability{
