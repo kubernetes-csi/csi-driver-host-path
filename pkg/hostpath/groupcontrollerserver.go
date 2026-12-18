@@ -82,12 +82,13 @@ func (hp *hostPath) CreateVolumeGroupSnapshot(ctx context.Context, req *csi.Crea
 			}
 
 			snapshots[i] = &csi.Snapshot{
-				SizeBytes:       snapshot.SizeBytes,
-				SnapshotId:      snapshot.Id,
-				SourceVolumeId:  snapshot.VolID,
-				CreationTime:    snapshot.CreationTime,
-				ReadyToUse:      snapshot.ReadyToUse,
-				GroupSnapshotId: snapshot.GroupSnapshotID,
+				SizeBytes:          snapshot.SizeBytes,
+				SnapshotId:         snapshot.Id,
+				SourceVolumeId:     snapshot.VolID,
+				CreationTime:       snapshot.CreationTime,
+				ReadyToUse:         snapshot.ReadyToUse,
+				GroupSnapshotId:    snapshot.GroupSnapshotID,
+				AccessibleTopology: hp.snapshotTopology(),
 			}
 
 			readyToUse = readyToUse && snapshot.ReadyToUse
@@ -152,12 +153,13 @@ func (hp *hostPath) CreateVolumeGroupSnapshot(ctx context.Context, req *csi.Crea
 		groupSnapshot.SnapshotIDs[i] = snapshotID
 
 		snapshots[i] = &csi.Snapshot{
-			SizeBytes:       hostPathVolume.VolSize,
-			SnapshotId:      snapshotID,
-			SourceVolumeId:  volumeID,
-			CreationTime:    groupSnapshot.CreationTime,
-			ReadyToUse:      true,
-			GroupSnapshotId: groupSnapshot.Id,
+			SizeBytes:          hostPathVolume.VolSize,
+			SnapshotId:         snapshotID,
+			SourceVolumeId:     volumeID,
+			CreationTime:       groupSnapshot.CreationTime,
+			ReadyToUse:         true,
+			GroupSnapshotId:    groupSnapshot.Id,
+			AccessibleTopology: hp.snapshotTopology(),
 		}
 	}
 
@@ -256,12 +258,13 @@ func (hp *hostPath) GetVolumeGroupSnapshot(ctx context.Context, req *csi.GetVolu
 		}
 
 		snapshots[i] = &csi.Snapshot{
-			SizeBytes:       snapshot.SizeBytes,
-			SnapshotId:      snapshotID,
-			SourceVolumeId:  snapshot.VolID,
-			CreationTime:    snapshot.CreationTime,
-			ReadyToUse:      snapshot.ReadyToUse,
-			GroupSnapshotId: snapshot.GroupSnapshotID,
+			SizeBytes:          snapshot.SizeBytes,
+			SnapshotId:         snapshotID,
+			SourceVolumeId:     snapshot.VolID,
+			CreationTime:       snapshot.CreationTime,
+			ReadyToUse:         snapshot.ReadyToUse,
+			GroupSnapshotId:    snapshot.GroupSnapshotID,
+			AccessibleTopology: hp.snapshotTopology(),
 		}
 	}
 
