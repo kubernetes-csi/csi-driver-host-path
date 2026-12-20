@@ -18,6 +18,7 @@ package hostpath
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"sort"
@@ -542,6 +543,10 @@ func (hp *hostPath) CreateSnapshot(ctx context.Context, req *csi.CreateSnapshotR
 		return nil, status.Error(codes.InvalidArgument, "SourceVolumeId missing in request")
 	}
 
+	if err := hp.checkSnapshotTopology(req.GetAccessibilityRequirements()); err != nil {
+		return nil, err
+	}
+
 	// Lock before acting on global state. A production-quality
 	// driver might use more fine-grained locking.
 	hp.mutex.Lock()
@@ -611,14 +616,28 @@ func (hp *hostPath) CreateSnapshot(ctx context.Context, req *csi.CreateSnapshotR
 	}, nil
 }
 
-// snapshotTopology returns the node topology of a snapshot.
-// Snapshot data is a file on the node that took it, so a volume created from
-// it must be provisioned on that node.
+// snapshotTopology returns the topology of a snapshot: the local node.
+// Snapshot data is a file on this node, so volumes made from it must be
+// placed here.
 func (hp *hostPath) snapshotTopology() []*csi.Topology {
 	if !hp.config.EnableTopology {
 		return nil
 	}
 	return []*csi.Topology{{Segments: map[string]string{TopologyKeyNode: hp.config.NodeID}}}
+}
+
+// checkSnapshotTopology fails if no requisite topology matches this node.
+func (hp *hostPath) checkSnapshotTopology(req *csi.TopologyRequirement) error {
+	local := hp.snapshotTopology()
+	if len(local) == 0 || len(req.GetRequisite()) == 0 {
+		return nil
+	}
+	for _, t := range req.GetRequisite() {
+		if maps.Equal(t.GetSegments(), local[0].GetSegments()) {
+			return nil
+		}
+	}
+	return status.Errorf(codes.ResourceExhausted, "snapshot is only usable on node %q, which is not in the requisite topologies", hp.config.NodeID)
 }
 
 func (hp *hostPath) DeleteSnapshot(ctx context.Context, req *csi.DeleteSnapshotRequest) (*csi.DeleteSnapshotResponse, error) {

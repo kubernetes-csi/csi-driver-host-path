@@ -19,62 +19,102 @@ package hostpath
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
-	"github.com/kubernetes-csi/csi-driver-host-path/pkg/state"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestSnapshotAccessibleTopology(t *testing.T) {
 	for _, enableTopology := range []bool{true, false} {
 		t.Run(fmt.Sprintf("EnableTopology=%v", enableTopology), func(t *testing.T) {
-			hp, err := NewHostPathDriver(Config{
-				StateDir:       t.TempDir(),
-				Endpoint:       "unix://tmp/csi.sock",
-				DriverName:     "hostpath.csi.k8s.io",
-				NodeID:         "fakeNode",
-				MaxVolumeSize:  1 << 30,
-				EnableTopology: enableTopology,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			vol, err := hp.createVolume("vol1", "vol1", 1<<20, state.MountAccess, false, "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			hp := newTestHostPath(t)
+			hp.config.EnableTopology = enableTopology
+			mustCreateVolume(t, hp, "vol1")
 
-			req := &csi.CreateSnapshotRequest{Name: "snap1", SourceVolumeId: vol.VolID}
-			// The second call returns the existing snapshot and must report the same topology.
-			for i := 0; i < 2; i++ {
-				resp, err := hp.CreateSnapshot(context.Background(), req)
+			// Check every RPC that returns a snapshot. The second create call
+			// returns the existing snapshot.
+			check := func(rpc string, got []*csi.Topology) {
+				t.Helper()
+				if !enableTopology {
+					if len(got) != 0 {
+						t.Errorf("%s, topology disabled: got %v, want none", rpc, got)
+					}
+					return
+				}
+				if len(got) != 1 || got[0].GetSegments()[TopologyKeyNode] != hp.config.NodeID {
+					t.Errorf("%s: got %v, want one segment %s=%s", rpc, got, TopologyKeyNode, hp.config.NodeID)
+				}
+			}
+			var snapshotID string
+			for _, call := range []string{"CreateSnapshot", "CreateSnapshot again"} {
+				resp, err := hp.CreateSnapshot(context.Background(), &csi.CreateSnapshotRequest{Name: "snap1", SourceVolumeId: "vol1"})
 				if err != nil {
 					t.Fatal(err)
 				}
-				got := resp.GetSnapshot().GetAccessibleTopology()
-				if !enableTopology {
-					if len(got) != 0 {
-						t.Errorf("call %d, topology disabled: got %v, want none", i, got)
-					}
-					continue
-				}
-				if len(got) != 1 || got[0].GetSegments()[TopologyKeyNode] != "fakeNode" {
-					t.Errorf("call %d: got %v, want one segment %s=fakeNode", i, got, TopologyKeyNode)
-				}
+				snapshotID = resp.GetSnapshot().GetSnapshotId()
+				check(call, resp.GetSnapshot().GetAccessibleTopology())
 			}
-
-			resp, err := hp.GetPluginCapabilities(context.Background(), &csi.GetPluginCapabilitiesRequest{})
+			get, err := hp.GetSnapshot(context.Background(), &csi.GetSnapshotRequest{SnapshotId: snapshotID})
 			if err != nil {
 				t.Fatal(err)
 			}
-			has := false
-			for _, c := range resp.GetCapabilities() {
-				if c.GetService().GetType() == csi.PluginCapability_Service_SNAPSHOT_ACCESSIBILITY_CONSTRAINTS {
-					has = true
-				}
+			check("GetSnapshot", get.GetSnapshot().GetAccessibleTopology())
+			list, err := hp.ListSnapshots(context.Background(), &csi.ListSnapshotsRequest{})
+			if err != nil {
+				t.Fatal(err)
 			}
+			if len(list.GetEntries()) != 1 {
+				t.Fatalf("ListSnapshots: got %d entries, want 1", len(list.GetEntries()))
+			}
+			check("ListSnapshots", list.GetEntries()[0].GetSnapshot().GetAccessibleTopology())
+
+			caps, err := hp.GetPluginCapabilities(context.Background(), &csi.GetPluginCapabilitiesRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			has := slices.ContainsFunc(caps.GetCapabilities(), func(c *csi.PluginCapability) bool {
+				return c.GetService().GetType() == csi.PluginCapability_Service_SNAPSHOT_ACCESSIBILITY_CONSTRAINTS
+			})
 			if has != enableTopology {
 				t.Errorf("SNAPSHOT_ACCESSIBILITY_CONSTRAINTS advertised = %v, want %v", has, enableTopology)
+			}
+		})
+	}
+}
+
+func TestCreateSnapshotAccessibilityRequirements(t *testing.T) {
+	hp := newTestHostPath(t)
+	mustCreateVolume(t, hp, "vol1")
+
+	node := func(name string) *csi.Topology {
+		return &csi.Topology{Segments: map[string]string{TopologyKeyNode: name}}
+	}
+	// Rejected cases run first, so no snapshot exists yet. The first OK case
+	// creates it. Later cases hit the existing-snapshot path.
+	for _, tc := range []struct {
+		name string
+		req  *csi.TopologyRequirement
+		want codes.Code
+	}{
+		{"other node", &csi.TopologyRequirement{Requisite: []*csi.Topology{node("other")}}, codes.ResourceExhausted},
+		{"empty segments", &csi.TopologyRequirement{Requisite: []*csi.Topology{{}}}, codes.ResourceExhausted},
+		{"extra key", &csi.TopologyRequirement{Requisite: []*csi.Topology{{Segments: map[string]string{TopologyKeyNode: hp.config.NodeID, "zone": "a"}}}}, codes.ResourceExhausted},
+		{"local node", &csi.TopologyRequirement{Requisite: []*csi.Topology{node(hp.config.NodeID)}}, codes.OK},
+		{"local node among others", &csi.TopologyRequirement{Requisite: []*csi.Topology{node("other"), node(hp.config.NodeID)}}, codes.OK},
+		{"preferred only", &csi.TopologyRequirement{Preferred: []*csi.Topology{node("other")}}, codes.OK},
+		{"other node, existing snapshot", &csi.TopologyRequirement{Requisite: []*csi.Topology{node("other")}}, codes.ResourceExhausted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := hp.CreateSnapshot(context.Background(), &csi.CreateSnapshotRequest{
+				Name:                      "snap1",
+				SourceVolumeId:            "vol1",
+				AccessibilityRequirements: tc.req,
+			})
+			if got := status.Code(err); got != tc.want {
+				t.Errorf("got %v (%v), want %v", got, err, tc.want)
 			}
 		})
 	}
