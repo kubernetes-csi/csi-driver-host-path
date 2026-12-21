@@ -118,4 +118,26 @@ func TestCreateSnapshotAccessibilityRequirements(t *testing.T) {
 			}
 		})
 	}
+
+	// Other errors win over the topology error.
+	mustCreateVolume(t, hp, "vol2")
+	excluding := &csi.TopologyRequirement{Requisite: []*csi.Topology{node("other")}}
+	for _, tc := range []struct {
+		name, snapshot, volume string
+		want                   codes.Code
+	}{
+		{"same name, other source volume", "snap1", "vol2", codes.AlreadyExists},
+		{"missing source volume", "snap2", "missing", codes.NotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := hp.CreateSnapshot(context.Background(), &csi.CreateSnapshotRequest{
+				Name:                      tc.snapshot,
+				SourceVolumeId:            tc.volume,
+				AccessibilityRequirements: excluding,
+			})
+			if got := status.Code(err); got != tc.want {
+				t.Errorf("got %v (%v), want %v", got, err, tc.want)
+			}
+		})
+	}
 }

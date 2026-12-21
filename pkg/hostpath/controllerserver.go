@@ -543,10 +543,6 @@ func (hp *hostPath) CreateSnapshot(ctx context.Context, req *csi.CreateSnapshotR
 		return nil, status.Error(codes.InvalidArgument, "SourceVolumeId missing in request")
 	}
 
-	if err := hp.checkSnapshotTopology(req.GetAccessibilityRequirements()); err != nil {
-		return nil, err
-	}
-
 	// Lock before acting on global state. A production-quality
 	// driver might use more fine-grained locking.
 	hp.mutex.Lock()
@@ -559,6 +555,9 @@ func (hp *hostPath) CreateSnapshot(ctx context.Context, req *csi.CreateSnapshotR
 		// to check if the sourceVolumeId of existing snapshot is the same as in new request.
 		if exSnap.VolID == req.GetSourceVolumeId() {
 			// same snapshot has been created.
+			if err := hp.checkSnapshotTopology(req.GetAccessibilityRequirements()); err != nil {
+				return nil, err
+			}
 			return &csi.CreateSnapshotResponse{
 				Snapshot: &csi.Snapshot{
 					SnapshotId:         exSnap.Id,
@@ -576,6 +575,10 @@ func (hp *hostPath) CreateSnapshot(ctx context.Context, req *csi.CreateSnapshotR
 	volumeID := req.GetSourceVolumeId()
 	hostPathVolume, err := hp.state.GetVolumeByID(volumeID)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := hp.checkSnapshotTopology(req.GetAccessibilityRequirements()); err != nil {
 		return nil, err
 	}
 
