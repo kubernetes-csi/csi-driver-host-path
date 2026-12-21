@@ -28,17 +28,19 @@ import (
 )
 
 func TestSnapshotAccessibleTopology(t *testing.T) {
-	for _, enableTopology := range []bool{true, false} {
-		t.Run(fmt.Sprintf("EnableTopology=%v", enableTopology), func(t *testing.T) {
+	for _, tc := range []struct{ topology, snapshotTopology bool }{{false, false}, {false, true}, {true, false}, {true, true}} {
+		enabled := tc.topology && tc.snapshotTopology
+		t.Run(fmt.Sprintf("EnableTopology=%v,EnableSnapshotTopology=%v", tc.topology, tc.snapshotTopology), func(t *testing.T) {
 			hp := newTestHostPath(t)
-			hp.config.EnableTopology = enableTopology
+			hp.config.EnableTopology = tc.topology
+			hp.config.EnableSnapshotTopology = tc.snapshotTopology
 			mustCreateVolume(t, hp, "vol1")
 
 			// Check every RPC that returns a snapshot. The second create call
 			// returns the existing snapshot.
 			check := func(rpc string, got []*csi.Topology) {
 				t.Helper()
-				if !enableTopology {
+				if !enabled {
 					if len(got) != 0 {
 						t.Errorf("%s, topology disabled: got %v, want none", rpc, got)
 					}
@@ -78,8 +80,8 @@ func TestSnapshotAccessibleTopology(t *testing.T) {
 			has := slices.ContainsFunc(caps.GetCapabilities(), func(c *csi.PluginCapability) bool {
 				return c.GetService().GetType() == csi.PluginCapability_Service_SNAPSHOT_ACCESSIBILITY_CONSTRAINTS
 			})
-			if has != enableTopology {
-				t.Errorf("SNAPSHOT_ACCESSIBILITY_CONSTRAINTS advertised = %v, want %v", has, enableTopology)
+			if has != enabled {
+				t.Errorf("SNAPSHOT_ACCESSIBILITY_CONSTRAINTS advertised = %v, want %v", has, enabled)
 			}
 		})
 	}
@@ -87,6 +89,7 @@ func TestSnapshotAccessibleTopology(t *testing.T) {
 
 func TestCreateSnapshotAccessibilityRequirements(t *testing.T) {
 	hp := newTestHostPath(t)
+	hp.config.EnableSnapshotTopology = true
 	mustCreateVolume(t, hp, "vol1")
 
 	node := func(name string) *csi.Topology {
@@ -118,6 +121,17 @@ func TestCreateSnapshotAccessibilityRequirements(t *testing.T) {
 			}
 		})
 	}
+
+	// The check is off without the flag.
+	hp.config.EnableSnapshotTopology = false
+	if _, err := hp.CreateSnapshot(context.Background(), &csi.CreateSnapshotRequest{
+		Name:                      "snap1",
+		SourceVolumeId:            "vol1",
+		AccessibilityRequirements: &csi.TopologyRequirement{Requisite: []*csi.Topology{node("other")}},
+	}); err != nil {
+		t.Errorf("flag off, excluding requisite: %v", err)
+	}
+	hp.config.EnableSnapshotTopology = true
 
 	// Other errors win over the topology error.
 	mustCreateVolume(t, hp, "vol2")

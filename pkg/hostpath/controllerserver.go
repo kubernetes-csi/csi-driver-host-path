@@ -619,11 +619,15 @@ func (hp *hostPath) CreateSnapshot(ctx context.Context, req *csi.CreateSnapshotR
 	}, nil
 }
 
+func (hp *hostPath) snapshotTopologyEnabled() bool {
+	return hp.config.EnableTopology && hp.config.EnableSnapshotTopology
+}
+
 // snapshotTopology returns the topology of a snapshot: the local node.
 // Snapshot data is a file on this node, so volumes made from it must be
 // placed here.
 func (hp *hostPath) snapshotTopology() []*csi.Topology {
-	if !hp.config.EnableTopology {
+	if !hp.snapshotTopologyEnabled() {
 		return nil
 	}
 	return []*csi.Topology{{Segments: map[string]string{TopologyKeyNode: hp.config.NodeID}}}

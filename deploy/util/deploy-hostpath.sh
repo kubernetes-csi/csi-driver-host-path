@@ -73,6 +73,7 @@ default_kubelet_data_dir=/var/lib/kubelet
 #
 # As a special case, 'none' as registry removes the registry name.
 # Set VOLUME_MODE_CONVERSION_TESTS to "true" to enable the feature in external-provisioner.
+# Set SNAPSHOT_TOPOLOGY_TESTS to "true" to start the driver with --enable-snapshot-topology.
 
 # The default is to use the RBAC rules that match the image that is
 # being used, also in the case that the image gets overridden. This
@@ -146,6 +147,10 @@ function volume_mode_conversion () {
 
 function snapshot_metadata () {
     [ "${SNAPSHOT_METADATA_TESTS}" == "true" ]
+}
+
+function snapshot_topology () {
+    [ "${SNAPSHOT_TOPOLOGY_TESTS}" == "true" ]
 }
 
 # In addition, the RBAC rules can be overridden separately.
@@ -265,6 +270,9 @@ for i in $(ls ${BASE_DIR}/hostpath/*.yaml | sort); do
       sed -i -e "/# end csi containers/r ${SNAPSHOT_METADATA_SIDECAR_PATCH_RELATIVE_PATH}" "$temp_yaml"
       sed -i -e 's/# end csi volumes/- name: csi-snapshot-metadata-server-certs\n          secret:\n            secretName: csi-snapshot-metadata-certs\n        # end csi volumes/' "$temp_yaml"
       sed -i -e 's/# end hostpath args/- \"--enable-snapshot-metadata\"\n            # end hostpath args/' "$temp_yaml"
+    fi
+    if snapshot_topology; then
+      sed -i -e 's/# end hostpath args/- \"--enable-snapshot-topology\"\n            # end hostpath args/' "$temp_yaml"
     fi
     modified="$(cat "$temp_yaml" | sed -e "s;${default_kubelet_data_dir}/;${KUBELET_DATA_DIR}/;" | while IFS= read -r line; do
         nocomments="$(echo "$line" | sed -e 's/ *#.*$//')"

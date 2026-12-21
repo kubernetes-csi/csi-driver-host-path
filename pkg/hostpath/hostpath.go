@@ -79,6 +79,7 @@ type Config struct {
 	ShowVersion                   bool
 	EnableAttach                  bool
 	EnableTopology                bool
+	EnableSnapshotTopology        bool
 	EnableVolumeExpansion         bool
 	EnableControllerModifyVolume  bool
 	EnableSnapshotMetadata        bool

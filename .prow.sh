@@ -26,6 +26,12 @@ CSI_PROW_HOSTPATH_DRIVER_NAME="hostpath.csi.k8s.io"
 CSI_PROW_SANITY_VERSION=0cbcc4c8643a46ae710efcb7b99af8ca6278f2be
 CSI_PROW_TESTS_SANITY="sanity"
 
+# Released images do not know --enable-snapshot-topology (see
+# deploy/util/deploy-hostpath.sh). Set it only for the image built here.
+if [ "${CSI_PROW_BUILD_JOB:-true}" = "true" ]; then
+    export SNAPSHOT_TOPOLOGY_TESTS=true
+fi
+
 . release-tools/prow.sh
 
 main
