@@ -18,6 +18,7 @@ package hostpath
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"sort"
@@ -554,13 +555,17 @@ func (hp *hostPath) CreateSnapshot(ctx context.Context, req *csi.CreateSnapshotR
 		// to check if the sourceVolumeId of existing snapshot is the same as in new request.
 		if exSnap.VolID == req.GetSourceVolumeId() {
 			// same snapshot has been created.
+			if err := hp.checkSnapshotTopology(req.GetAccessibilityRequirements()); err != nil {
+				return nil, err
+			}
 			return &csi.CreateSnapshotResponse{
 				Snapshot: &csi.Snapshot{
-					SnapshotId:     exSnap.Id,
-					SourceVolumeId: exSnap.VolID,
-					CreationTime:   exSnap.CreationTime,
-					SizeBytes:      exSnap.SizeBytes,
-					ReadyToUse:     exSnap.ReadyToUse,
+					SnapshotId:         exSnap.Id,
+					SourceVolumeId:     exSnap.VolID,
+					CreationTime:       exSnap.CreationTime,
+					SizeBytes:          exSnap.SizeBytes,
+					ReadyToUse:         exSnap.ReadyToUse,
+					AccessibleTopology: hp.snapshotTopology(),
 				},
 			}, nil
 		}
@@ -570,6 +575,10 @@ func (hp *hostPath) CreateSnapshot(ctx context.Context, req *csi.CreateSnapshotR
 	volumeID := req.GetSourceVolumeId()
 	hostPathVolume, err := hp.state.GetVolumeByID(volumeID)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := hp.checkSnapshotTopology(req.GetAccessibilityRequirements()); err != nil {
 		return nil, err
 	}
 
@@ -600,13 +609,42 @@ func (hp *hostPath) CreateSnapshot(ctx context.Context, req *csi.CreateSnapshotR
 	}
 	return &csi.CreateSnapshotResponse{
 		Snapshot: &csi.Snapshot{
-			SnapshotId:     snapshot.Id,
-			SourceVolumeId: snapshot.VolID,
-			CreationTime:   snapshot.CreationTime,
-			SizeBytes:      snapshot.SizeBytes,
-			ReadyToUse:     snapshot.ReadyToUse,
+			SnapshotId:         snapshot.Id,
+			SourceVolumeId:     snapshot.VolID,
+			CreationTime:       snapshot.CreationTime,
+			SizeBytes:          snapshot.SizeBytes,
+			ReadyToUse:         snapshot.ReadyToUse,
+			AccessibleTopology: hp.snapshotTopology(),
 		},
 	}, nil
+}
+
+func (hp *hostPath) snapshotTopologyEnabled() bool {
+	return hp.config.EnableTopology && hp.config.EnableSnapshotTopology
+}
+
+// snapshotTopology returns the topology of a snapshot: the local node.
+// Snapshot data is a file on this node, so volumes made from it must be
+// placed here.
+func (hp *hostPath) snapshotTopology() []*csi.Topology {
+	if !hp.snapshotTopologyEnabled() {
+		return nil
+	}
+	return []*csi.Topology{{Segments: map[string]string{TopologyKeyNode: hp.config.NodeID}}}
+}
+
+// checkSnapshotTopology fails if no requisite topology matches this node.
+func (hp *hostPath) checkSnapshotTopology(req *csi.TopologyRequirement) error {
+	local := hp.snapshotTopology()
+	if len(local) == 0 || len(req.GetRequisite()) == 0 {
+		return nil
+	}
+	for _, t := range req.GetRequisite() {
+		if maps.Equal(t.GetSegments(), local[0].GetSegments()) {
+			return nil
+		}
+	}
+	return status.Errorf(codes.ResourceExhausted, "snapshot is only usable on node %q, which is not in the requisite topologies", hp.config.NodeID)
 }
 
 func (hp *hostPath) DeleteSnapshot(ctx context.Context, req *csi.DeleteSnapshotRequest) (*csi.DeleteSnapshotResponse, error) {
@@ -661,7 +699,7 @@ func (hp *hostPath) ListSnapshots(ctx context.Context, req *csi.ListSnapshotsReq
 	if len(req.GetSnapshotId()) != 0 {
 		snapshotID := req.SnapshotId
 		if snapshot, err := hp.state.GetSnapshotByID(snapshotID); err == nil {
-			return convertSnapshot(snapshot), nil
+			return hp.convertSnapshot(snapshot), nil
 		}
 		return &csi.ListSnapshotsResponse{}, nil
 	}
@@ -671,7 +709,7 @@ func (hp *hostPath) ListSnapshots(ctx context.Context, req *csi.ListSnapshotsReq
 	if len(req.GetSourceVolumeId()) != 0 {
 		for _, snapshot := range hp.state.GetSnapshots() {
 			if snapshot.VolID == req.SourceVolumeId {
-				return convertSnapshot(snapshot), nil
+				return hp.convertSnapshot(snapshot), nil
 			}
 		}
 		return &csi.ListSnapshotsResponse{}, nil
@@ -686,12 +724,13 @@ func (hp *hostPath) ListSnapshots(ctx context.Context, req *csi.ListSnapshotsReq
 
 	for _, snap := range hpSnapshots {
 		snapshot := &csi.Snapshot{
-			SnapshotId:      snap.Id,
-			SourceVolumeId:  snap.VolID,
-			CreationTime:    snap.CreationTime,
-			SizeBytes:       snap.SizeBytes,
-			ReadyToUse:      snap.ReadyToUse,
-			GroupSnapshotId: snap.GroupSnapshotID,
+			SnapshotId:         snap.Id,
+			SourceVolumeId:     snap.VolID,
+			CreationTime:       snap.CreationTime,
+			SizeBytes:          snap.SizeBytes,
+			ReadyToUse:         snap.ReadyToUse,
+			GroupSnapshotId:    snap.GroupSnapshotID,
+			AccessibleTopology: hp.snapshotTopology(),
 		}
 		snapshots = append(snapshots, snapshot)
 	}
@@ -780,11 +819,12 @@ func (hp *hostPath) GetSnapshot(ctx context.Context, req *csi.GetSnapshotRequest
 
 	return &csi.GetSnapshotResponse{
 		Snapshot: &csi.Snapshot{
-			SnapshotId:     snapshot.Id,
-			SourceVolumeId: snapshot.VolID,
-			CreationTime:   snapshot.CreationTime,
-			SizeBytes:      snapshot.SizeBytes,
-			ReadyToUse:     snapshot.ReadyToUse,
+			SnapshotId:         snapshot.Id,
+			SourceVolumeId:     snapshot.VolID,
+			CreationTime:       snapshot.CreationTime,
+			SizeBytes:          snapshot.SizeBytes,
+			ReadyToUse:         snapshot.ReadyToUse,
+			AccessibleTopology: hp.snapshotTopology(),
 		},
 	}, nil
 }
@@ -832,16 +872,17 @@ func (hp *hostPath) ControllerExpandVolume(ctx context.Context, req *csi.Control
 	}, nil
 }
 
-func convertSnapshot(snap state.Snapshot) *csi.ListSnapshotsResponse {
+func (hp *hostPath) convertSnapshot(snap state.Snapshot) *csi.ListSnapshotsResponse {
 	entries := []*csi.ListSnapshotsResponse_Entry{
 		{
 			Snapshot: &csi.Snapshot{
-				SnapshotId:      snap.Id,
-				SourceVolumeId:  snap.VolID,
-				CreationTime:    snap.CreationTime,
-				SizeBytes:       snap.SizeBytes,
-				ReadyToUse:      snap.ReadyToUse,
-				GroupSnapshotId: snap.GroupSnapshotID,
+				SnapshotId:         snap.Id,
+				SourceVolumeId:     snap.VolID,
+				CreationTime:       snap.CreationTime,
+				SizeBytes:          snap.SizeBytes,
+				ReadyToUse:         snap.ReadyToUse,
+				GroupSnapshotId:    snap.GroupSnapshotID,
+				AccessibleTopology: hp.snapshotTopology(),
 			},
 		},
 	}

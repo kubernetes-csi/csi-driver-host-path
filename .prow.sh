@@ -23,8 +23,14 @@ CSI_PROW_GINKO_PARALLEL="-p -nodes 40" # default was 7
 #CSI_PROW_KUBERNETES_VERSION=latest
 #CSI_PROW_HOSTPATH_CANARY=canary
 CSI_PROW_HOSTPATH_DRIVER_NAME="hostpath.csi.k8s.io"
-CSI_PROW_SANITY_VERSION=ae8a63a708ab8c9acf451f25f6824f0e3f010046
+CSI_PROW_SANITY_VERSION=0cbcc4c8643a46ae710efcb7b99af8ca6278f2be
 CSI_PROW_TESTS_SANITY="sanity"
+
+# Released images do not know --enable-snapshot-topology (see
+# deploy/util/deploy-hostpath.sh). Set it only for the image built here.
+if [ "${CSI_PROW_BUILD_JOB:-true}" = "true" ]; then
+    export SNAPSHOT_TOPOLOGY_TESTS=true
+fi
 
 . release-tools/prow.sh
 
